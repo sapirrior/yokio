@@ -1,9 +1,9 @@
 //! Cross-thread wake primitive (Doorbell).
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod eventfd;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) use eventfd::Doorbell;
 
 #[cfg(any(

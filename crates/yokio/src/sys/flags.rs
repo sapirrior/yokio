@@ -1,6 +1,6 @@
 //! Platform-neutral readiness event flags.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 #[allow(clippy::cast_sign_loss)]
 pub(crate) mod os_flags {
     /// Readable readiness mask.

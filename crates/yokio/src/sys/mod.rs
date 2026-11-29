@@ -9,9 +9,9 @@ pub(crate) use flags::os_flags;
 #[allow(unused_imports)]
 pub(crate) use types::{AsRawFd, RawFd};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) mod epoll;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) use epoll::Selector;
 
 #[cfg(any(

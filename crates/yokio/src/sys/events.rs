@@ -21,7 +21,7 @@ pub(crate) struct WinEvent {
 
 /// Reusable buffer containing OS readiness events from poll.
 pub(crate) struct Events {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub(crate) raw: Vec<libc::epoll_event>,
     #[cfg(any(
         target_os = "macos",
@@ -41,7 +41,7 @@ pub(crate) struct Events {
 impl Events {
     /// Allocates an event buffer with the given capacity.
     pub(crate) fn with_capacity(cap: usize) -> Self {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         {
             let mut raw = Vec::with_capacity(cap);
             raw.resize(cap, libc::epoll_event { events: 0, u64: 0 });
@@ -96,7 +96,7 @@ impl Events {
     /// Iterates through ready `(token, event_flags)` pairs.
     #[inline]
     pub(crate) fn iter(&self) -> impl Iterator<Item = (u64, u32)> + '_ {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         {
             self.raw[..self.len].iter().map(|ev| (ev.u64, ev.events))
         }
