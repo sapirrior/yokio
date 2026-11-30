@@ -5,6 +5,8 @@ use crate::key::Key;
 use crate::sys::types::RawFd;
 use crate::task::callback::InlineFnMut;
 use crate::task::slab::Slab;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 pub(crate) struct WatchEntry {
     pub(crate) fd: RawFd,
@@ -12,6 +14,7 @@ pub(crate) struct WatchEntry {
     pub(crate) mode: Mode,
     pub(crate) refd: bool,
     pub(crate) armed: bool,
+    pub(crate) cancelled: Arc<AtomicBool>,
     pub(crate) cb: Option<InlineFnMut<Ready>>,
 }
 
@@ -39,17 +42,22 @@ impl Registry {
         if refd {
             self.refd_count += 1;
         }
+        let cancelled = Arc::new(AtomicBool::new(false));
         self.slab.insert(WatchEntry {
             fd,
             interest,
             mode,
             refd,
             armed: true,
+            cancelled: Arc::clone(&cancelled),
             cb: Some(cb),
         })
     }
 
     pub(crate) fn cancel(&mut self, key: Key) -> Option<RawFd> {
+        if let Some(entry) = self.slab.get_mut(key) {
+            entry.cancelled.store(true, Ordering::Release);
+        }
         let entry = self.slab.remove(key)?;
         if entry.refd {
             self.refd_count = self.refd_count.saturating_sub(1);

@@ -4,7 +4,11 @@ use crate::error::Result;
 use crate::io::interest::{Interest, Mode, Ready};
 use crate::key::Key;
 use crate::runtime::context::with_core;
-use crate::sys::types::{AsRawFd, RawFd};
+use crate::sys::types::RawFd;
+#[cfg(unix)]
+use crate::sys::types::AsRawFd;
+#[cfg(windows)]
+use crate::sys::types::AsRawSource;
 use crate::task::cancel::{Cancel, CancelOnDrop};
 
 /// Trait implemented by pollable I/O resources (sockets, pipes, stdin, etc.).
@@ -13,9 +17,21 @@ pub trait AsSource {
     fn raw_source(&self) -> RawFd;
 }
 
+/// On Unix, every type implementing std's `AsRawFd` (files, sockets, pipes, …)
+/// automatically gets `AsSource`.
+#[cfg(unix)]
 impl<T: AsRawFd> AsSource for T {
     fn raw_source(&self) -> RawFd {
         self.as_raw_fd()
+    }
+}
+
+/// On Windows, `AsRawSource` (implemented per-type for sockets and `File`)
+/// covers all pollable handle types.
+#[cfg(windows)]
+impl<T: AsRawSource> AsSource for T {
+    fn raw_source(&self) -> RawFd {
+        self.raw_source()
     }
 }
 

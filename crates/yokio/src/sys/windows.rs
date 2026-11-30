@@ -36,7 +36,22 @@ impl Selector {
         })
     }
 
+    /// Returns `true` if `fd` is a socket that `WSAPoll` can monitor.
+    pub(crate) fn is_socket(fd: RawFd) -> bool {
+        let mut pfd: WSAPOLLFD = unsafe { std::mem::zeroed() };
+        pfd.fd = fd as SOCKET;
+        pfd.events = POLLIN as i16;
+        // A zero timeout probes the handle without blocking.
+        (unsafe { WSAPoll(&mut pfd, 1, 0) }) >= 0
+    }
+
     pub(crate) fn register(&self, fd: RawFd, token: u64, interests: u32) -> io::Result<()> {
+        if !Self::is_socket(fd) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "file handle is not a socket and cannot be polled with WSAPoll",
+            ));
+        }
         let mut regs = self.registrations.borrow_mut();
         if regs.iter().any(|r| r.socket == fd as SOCKET) {
             return Err(io::Error::new(

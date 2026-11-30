@@ -22,6 +22,11 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
 /// Status returned by a single event loop iteration (`tick`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum TickStatus {
@@ -236,10 +241,62 @@ impl LoopCore {
         let key = self.io.borrow_mut().insert(fd, interest, mode, refd, cb);
         let flags = interest.to_os_flags(mode);
         if let Err(e) = self.selector.register(fd, key.to_u64(), flags) {
+            #[cfg(windows)]
+            {
+                // WSAPoll cannot monitor file/console handles on Windows.
+                // Fall back to a blocking thread that waits on the handle and
+                // posts the watcher callback back to the loop thread.
+                if e.kind() == std::io::ErrorKind::InvalidInput {
+                    self.spawn_handle_watcher(fd, key);
+                    return Ok(Watch { key });
+                }
+            }
             self.io.borrow_mut().cancel(key);
             return Err(e.into());
         }
         Ok(Watch { key })
+    }
+
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn spawn_handle_watcher(&self, fd: RawFd, key: Key) {
+        let handle = self.handle();
+        let cancelled = self
+            .io
+            .borrow_mut()
+            .get_mut(key)
+            .expect("watch entry just inserted")
+            .cancelled
+            .clone();
+
+        std::thread::spawn(move || {
+            unsafe {
+                loop {
+                    if cancelled.load(Ordering::Acquire) {
+                        break;
+                    }
+                    match WaitForSingleObject(fd as HANDLE, 100) {
+                        WAIT_OBJECT_0 => {
+                            let _ = handle.post(move || {
+                                let _ = crate::runtime::context::with_core(|core| {
+                                    if let Some(entry) = core.io.borrow_mut().get_mut(key) {
+                                        if entry.armed {
+                                            if let Some(mut cb) = entry.cb.take() {
+                                                cb.call(Ready(os_flags::READABLE));
+                                                entry.cb = Some(cb);
+                                            }
+                                        }
+                                    }
+                                });
+                            });
+                            break;
+                        }
+                        WAIT_TIMEOUT => continue,
+                        _ => break,
+                    }
+                }
+            }
+        });
     }
 
     /// Cancels an active I/O watcher and deregisters it from the selector.
